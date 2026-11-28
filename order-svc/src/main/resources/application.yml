@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8087}
+
+spring:
+  application:
+    name: order-svc
+  datasource:
+    url: jdbc:mysql://${ORDER_DB_HOST:localhost}:${ORDER_DB_PORT:3307}/${ORDER_DB_NAME:flashsalex_orders}?serverTimezone=UTC
+    username: ${ORDER_DB_USERNAME:orders}
+    password: ${ORDER_DB_PASSWORD:orders}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
