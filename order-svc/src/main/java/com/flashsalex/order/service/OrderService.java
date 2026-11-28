@@ -1,0 +1,109 @@
+package com.flashsalex.order.service;
+
+import com.flashsalex.order.dto.CreateOrderItemRequest;
+import com.flashsalex.order.dto.CreateOrderRequest;
+import com.flashsalex.order.dto.OrderItemResponse;
+import com.flashsalex.order.dto.OrderResponse;
+import com.flashsalex.order.dto.PaymentResultRequest;
+import com.flashsalex.order.entity.CustomerOrder;
+import com.flashsalex.order.entity.OrderItem;
+import com.flashsalex.order.entity.OrderPaymentStatus;
+import com.flashsalex.order.entity.OrderStatus;
+import com.flashsalex.order.exception.OrderStateException;
+import com.flashsalex.order.exception.ResourceNotFoundException;
+import com.flashsalex.order.repository.OrderRepository;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class OrderService {
+
+    private static final BigDecimal MAX_ORDER_TOTAL = new BigDecimal("999999999999.99");
+
+    private final OrderRepository orderRepository;
+
+    @Transactional
+    public OrderResponse createOrder(Long userId, CreateOrderRequest request) {
+        CustomerOrder order = new CustomerOrder(userId, request.currency());
+        Set<String> productIds = new HashSet<>();
+
+        for (CreateOrderItemRequest item : request.items()) {
+            String productId = item.productId().trim();
+            if (!productIds.add(productId)) {
+                throw new IllegalArgumentException("Duplicate product ID: " + productId);
+            }
+            order.addItem(productId, item.quantity(), item.unitPrice());
+        }
+
+        if (order.getTotalAmount().compareTo(MAX_ORDER_TOTAL) > 0) {
+            throw new IllegalArgumentException("Order total exceeds the supported amount");
+        }
+
+        return toResponse(orderRepository.save(order));
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getOrder(Long userId, UUID orderId) {
+        CustomerOrder order = orderRepository.findByOrderIdAndUserId(orderId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        return toResponse(order);
+    }
+
+    @Transactional
+    public OrderResponse applyPaymentResult(
+        Long userId,
+        UUID orderId,
+        PaymentResultRequest request
+    ) {
+        CustomerOrder order = orderRepository.findByOrderIdAndUserIdForUpdate(orderId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        OrderStatus targetStatus = request.status() == OrderPaymentStatus.SUCCEEDED
+            ? OrderStatus.PLACED
+            : OrderStatus.PAYMENT_FAILED;
+
+        if (order.getStatus() == targetStatus && request.paymentId().equals(order.getPaymentId())) {
+            return toResponse(order);
+        }
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            throw new OrderStateException("Payment result has already been recorded for this order");
+        }
+
+        order.applyPayment(request.paymentId(), request.status());
+        return toResponse(order);
+    }
+
+    private OrderResponse toResponse(CustomerOrder order) {
+        List<OrderItemResponse> items = order.getItems().stream()
+            .map(this::toItemResponse)
+            .toList();
+
+        return new OrderResponse(
+            order.getOrderId(),
+            order.getUserId(),
+            items,
+            order.getTotalAmount(),
+            order.getCurrency(),
+            order.getPaymentId(),
+            order.getStatus(),
+            order.getCreatedAt(),
+            order.getUpdatedAt()
+        );
+    }
+
+    private OrderItemResponse toItemResponse(OrderItem item) {
+        return new OrderItemResponse(
+            item.getProductId(),
+            item.getQuantity(),
+            item.getUnitPrice(),
+            item.getSubtotal()
+        );
+    }
+}

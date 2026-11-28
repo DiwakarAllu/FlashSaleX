@@ -1,0 +1,22 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: flashsalex-order-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: flashsalex_orders
+      MYSQL_USER: orders
+      MYSQL_PASSWORD: orders
+      MYSQL_ROOT_PASSWORD: order-root
+    ports:
+      - "3307:3306"
+    volumes:
+      - order_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-porder-root"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  order_mysql_data:
