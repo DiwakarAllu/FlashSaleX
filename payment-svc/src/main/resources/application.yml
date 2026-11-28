@@ -1,0 +1,31 @@
+server:
+  port: ${SERVER_PORT:8086}
+
+spring:
+  application:
+    name: payment-svc
+  datasource:
+    url: ${PAYMENT_DB_URL:jdbc:postgresql://localhost:5435/flashsalex_payment}
+    username: ${PAYMENT_DB_USERNAME:postgres}
+    password: ${PAYMENT_DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  payment:
+    mock-mode: ${PAYMENT_MOCK_MODE:true}
