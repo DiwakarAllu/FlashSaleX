@@ -20,6 +20,27 @@ Requirements: Java 25 and Docker Compose.
 The API listens on `http://localhost:9001`. Database schema updates are
 managed by Hibernate for this starter service.
 
+## Run as a container
+
+Build the image from this directory with `docker build -t flashsalex/user-svc:local .`.
+The multi-stage build runs the Maven verification phase and copies only the
+packaged application into a non-root Java runtime image. Pass database and JWT
+settings at runtime; do not copy `.env` into the image:
+
+```sh
+docker run --rm --name flashsalex-user-svc \
+  --network host \
+  --env-file .env \
+  -e DB_HOST=localhost \
+  -e DB_PORT=3306 \
+  -p 9001:9001 \
+  flashsalex/user-svc:local
+```
+
+`--network host` is a convenient Linux smoke-test option for the existing
+host-published MySQL container. In the shared application Compose network,
+use `DB_HOST=user-mysql` and `DB_PORT=3306` instead; do not use host networking.
+
 ## API
 
 | Method | Path | Purpose | Authentication |
