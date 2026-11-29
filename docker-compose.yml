@@ -1,0 +1,372 @@
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: BROKER://:29092,CONTROLLER://:29093,HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: BROKER://kafka:29092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: BROKER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  user-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: flashsalex_users
+      MYSQL_USER: ${USER_DB_USERNAME:-flashsalex}
+      MYSQL_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env.docker}
+      MYSQL_ROOT_PASSWORD: ${USER_DB_ROOT_PASSWORD:?Set USER_DB_ROOT_PASSWORD in .env.docker}
+    volumes:
+      - user_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  product-db:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${PRODUCT_MONGO_USERNAME:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${PRODUCT_MONGO_PASSWORD:?Set PRODUCT_MONGO_PASSWORD in .env.docker}
+      MONGO_INITDB_DATABASE: flashsalex-products
+    volumes:
+      - product_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand(\"ping\").ok'"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  cart-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: flashsalex_cart
+      POSTGRES_USER: ${CART_DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${CART_DB_PASSWORD:?Set CART_DB_PASSWORD in .env.docker}
+    volumes:
+      - cart_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  inventory-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: flashsalex_inventory
+      POSTGRES_USER: ${INVENTORY_DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.docker}
+    volumes:
+      - inventory_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  payment-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: flashsalex_payment
+      POSTGRES_USER: ${PAYMENT_DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env.docker}
+    volumes:
+      - payment_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  order-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: flashsalex_orders
+      MYSQL_USER: ${ORDER_DB_USERNAME:-orders}
+      MYSQL_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env.docker}
+      MYSQL_ROOT_PASSWORD: ${ORDER_DB_ROOT_PASSWORD:?Set ORDER_DB_ROOT_PASSWORD in .env.docker}
+    volumes:
+      - order_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  checkout-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: flashsalex_checkout
+      MYSQL_USER: ${CHECKOUT_DB_USERNAME:-checkout}
+      MYSQL_PASSWORD: ${CHECKOUT_DB_PASSWORD:?Set CHECKOUT_DB_PASSWORD in .env.docker}
+      MYSQL_ROOT_PASSWORD: ${CHECKOUT_DB_ROOT_PASSWORD:?Set CHECKOUT_DB_ROOT_PASSWORD in .env.docker}
+    volumes:
+      - checkout_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  notification-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: flashsalex_notifications
+      POSTGRES_USER: ${NOTIFICATION_DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env.docker}
+    volumes:
+      - notification_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.4.8
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  user-svc:
+    image: flashsalex/user-svc:local
+    build:
+      context: ./user-svc
+    environment:
+      DB_HOST: user-db
+      DB_PORT: 3306
+      DB_NAME: flashsalex_users
+      DB_USERNAME: ${USER_DB_USERNAME:-flashsalex}
+      DB_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env.docker}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.docker}
+      JWT_ISSUER: ${JWT_ISSUER:-flashsalex-user-svc}
+      JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-3600}
+    depends_on:
+      user-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  product-svc:
+    image: flashsalex/product-svc:local
+    build:
+      context: ./product-svc
+    environment:
+      SERVER_PORT: 9000
+      SPRING_MONGODB_URI: mongodb://${PRODUCT_MONGO_USERNAME:-admin}:${PRODUCT_MONGO_PASSWORD:?Set PRODUCT_MONGO_PASSWORD in .env.docker}@product-db:27017/flashsalex-products?authSource=admin
+    depends_on:
+      product-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  search-svc:
+    image: flashsalex/search-svc:local
+    build:
+      context: ./search-svc
+    environment:
+      SERVER_PORT: 8083
+      ELASTICSEARCH_URI: http://elasticsearch:9200
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cart-svc:
+    image: flashsalex/cart-svc:local
+    build:
+      context: ./cart-svc
+    environment:
+      SERVER_PORT: 8084
+      CART_DB_URL: jdbc:postgresql://cart-db:5432/flashsalex_cart
+      CART_DB_USERNAME: ${CART_DB_USERNAME:-postgres}
+      CART_DB_PASSWORD: ${CART_DB_PASSWORD:?Set CART_DB_PASSWORD in .env.docker}
+      PRODUCT_SERVICE_URL: http://product-svc:9000
+    depends_on:
+      cart-db:
+        condition: service_healthy
+      product-svc:
+        condition: service_healthy
+    restart: unless-stopped
+
+  inventory-svc:
+    image: flashsalex/inventory-svc:local
+    build:
+      context: ./inventory-svc
+    environment:
+      SERVER_PORT: 8085
+      INVENTORY_DB_URL: jdbc:postgresql://inventory-db:5432/flashsalex_inventory
+      INVENTORY_DB_USERNAME: ${INVENTORY_DB_USERNAME:-postgres}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.docker}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  payment-svc:
+    image: flashsalex/payment-svc:local
+    build:
+      context: ./payment-svc
+    environment:
+      SERVER_PORT: 8086
+      PAYMENT_DB_URL: jdbc:postgresql://payment-db:5432/flashsalex_payment
+      PAYMENT_DB_USERNAME: ${PAYMENT_DB_USERNAME:-postgres}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env.docker}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  order-svc:
+    image: flashsalex/order-svc:local
+    build:
+      context: ./order-svc
+    environment:
+      SERVER_PORT: 8087
+      ORDER_DB_HOST: order-db
+      ORDER_DB_PORT: 3306
+      ORDER_DB_NAME: flashsalex_orders
+      ORDER_DB_USERNAME: ${ORDER_DB_USERNAME:-orders}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env.docker}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      order-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  checkout-svc:
+    image: flashsalex/checkout-svc:local
+    build:
+      context: ./checkout-svc
+    environment:
+      SERVER_PORT: 8088
+      CHECKOUT_DB_HOST: checkout-db
+      CHECKOUT_DB_PORT: 3306
+      CHECKOUT_DB_NAME: flashsalex_checkout
+      CHECKOUT_DB_USERNAME: ${CHECKOUT_DB_USERNAME:-checkout}
+      CHECKOUT_DB_PASSWORD: ${CHECKOUT_DB_PASSWORD:?Set CHECKOUT_DB_PASSWORD in .env.docker}
+      CART_SERVICE_URL: http://cart-svc:8084
+      PRODUCT_SERVICE_URL: http://product-svc:9000
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      checkout-db:
+        condition: service_healthy
+      cart-svc:
+        condition: service_healthy
+      product-svc:
+        condition: service_healthy
+      inventory-svc:
+        condition: service_healthy
+      order-svc:
+        condition: service_healthy
+      payment-svc:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  notification-svc:
+    image: flashsalex/notification-svc:local
+    build:
+      context: ./notification-svc
+    environment:
+      SERVER_PORT: 8090
+      NOTIFICATION_DB_URL: jdbc:postgresql://notification-db:5432/flashsalex_notifications
+      NOTIFICATION_DB_USERNAME: ${NOTIFICATION_DB_USERNAME:-postgres}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env.docker}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.docker}
+      JWT_ISSUER: ${JWT_ISSUER:-flashsalex-user-svc}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api-gateway:
+    image: flashsalex/api-gateway:local
+    build:
+      context: ./api-gateway
+    environment:
+      SERVER_PORT: 8080
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.docker}
+      JWT_ISSUER: ${JWT_ISSUER:-flashsalex-user-svc}
+      USER_SERVICE_URL: http://user-svc:9001
+      PRODUCT_SERVICE_URL: http://product-svc:9000
+      SEARCH_SERVICE_URL: http://search-svc:8083
+      CART_SERVICE_URL: http://cart-svc:8084
+      INVENTORY_SERVICE_URL: http://inventory-svc:8085
+      PAYMENT_SERVICE_URL: http://payment-svc:8086
+      ORDER_SERVICE_URL: http://order-svc:8087
+      CHECKOUT_SERVICE_URL: http://checkout-svc:8088
+      NOTIFICATION_SERVICE_URL: http://notification-svc:8090
+    ports:
+      - "8080:8080"
+    depends_on:
+      user-svc:
+        condition: service_healthy
+      product-svc:
+        condition: service_healthy
+      search-svc:
+        condition: service_healthy
+      cart-svc:
+        condition: service_healthy
+      inventory-svc:
+        condition: service_healthy
+      payment-svc:
+        condition: service_healthy
+      order-svc:
+        condition: service_healthy
+      checkout-svc:
+        condition: service_healthy
+      notification-svc:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  kafka_data:
+  user_mysql_data:
+  product_mongo_data:
+  cart_postgres_data:
+  inventory_postgres_data:
+  payment_postgres_data:
+  order_mysql_data:
+  checkout_mysql_data:
+  notification_postgres_data:
+  elasticsearch_data:
