@@ -1,0 +1,46 @@
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: notification-svc
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5436/flashsalex_notifications}
+    username: ${NOTIFICATION_DB_USERNAME:postgres}
+    password: ${NOTIFICATION_DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: flashsalex-notification-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      ack-mode: record
+      auto-startup: ${KAFKA_LISTENERS_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER:flashsalex-user-svc}
+  kafka:
+    order-created-topic: ${ORDER_CREATED_TOPIC:flashsalex.order.created}
+    order-payment-recorded-topic: ${ORDER_PAYMENT_RECORDED_TOPIC:flashsalex.order.payment-recorded}
