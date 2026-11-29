@@ -12,6 +12,7 @@ import com.flashsalex.inventory.exception.ResourceNotFoundException;
 import com.flashsalex.inventory.repository.InventoryReservationRepository;
 import com.flashsalex.inventory.repository.InventoryStockRepository;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -90,6 +91,31 @@ class InventoryServiceIntegrationTest {
         assertThatThrownBy(() -> inventoryService.release(1002L, reservation.reservationId()))
             .isInstanceOf(ResourceNotFoundException.class);
         assertThat(inventoryService.getStock("phone-1").availableQuantity()).isEqualTo(3);
+    }
+
+    @Test
+    void checkoutReservationIsIdempotent() {
+        inventoryService.addStock("phone-1", new StockAdjustmentRequest(5));
+        UUID checkoutId = UUID.randomUUID();
+
+        var first = inventoryService.reserve(
+            1001L,
+            checkoutId,
+            request(new ReservationItemRequest("phone-1", 2))
+        );
+        var retry = inventoryService.reserve(
+            1001L,
+            checkoutId,
+            request(new ReservationItemRequest("phone-1", 2))
+        );
+
+        assertThat(retry.reservationId()).isEqualTo(first.reservationId());
+        assertThat(inventoryService.getStock("phone-1").availableQuantity()).isEqualTo(3);
+        assertThatThrownBy(() -> inventoryService.reserve(
+            1001L,
+            checkoutId,
+            request(new ReservationItemRequest("phone-1", 1))
+        )).isInstanceOf(IllegalArgumentException.class);
     }
 
     private ReservationRequest request(ReservationItemRequest... items) {

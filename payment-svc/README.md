@@ -45,6 +45,14 @@ The amount and currency are expected to come from the trusted Checkout
 Service after it calculates the order total; do not expose this endpoint
 directly to untrusted clients.
 
+## Checkout Kafka flow
+
+Payment consumes `flashsalex.payment.process-requested`, uses a deterministic
+checkout-scoped idempotency key, records the mock outcome, and emits
+`flashsalex.payment.completed`. Set `KAFKA_BOOTSTRAP_SERVERS` to the same
+broker used by Checkout, Inventory, and Order. Payment remains a mock; no
+card data or real provider is involved in this event flow.
+
 ## Tests
 
 Start PostgreSQL with `docker compose up -d`, then run `./mvnw test`. Tests use

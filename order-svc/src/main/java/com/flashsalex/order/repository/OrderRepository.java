@@ -13,6 +13,16 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, UUID> {
 
     Optional<CustomerOrder> findByOrderIdAndUserId(UUID orderId, Long userId);
 
+    Optional<CustomerOrder> findByCheckoutId(UUID checkoutId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select customerOrder
+        from CustomerOrder customerOrder
+        where customerOrder.checkoutId = :checkoutId
+        """)
+    Optional<CustomerOrder> findByCheckoutIdForUpdate(@Param("checkoutId") UUID checkoutId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         select customerOrder

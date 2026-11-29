@@ -31,6 +31,9 @@ public class InventoryReservation {
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
+    @Column(name = "checkout_id", unique = true)
+    private UUID checkoutId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private ReservationStatus status;
@@ -42,7 +45,12 @@ public class InventoryReservation {
     private List<InventoryReservationItem> items = new ArrayList<>();
 
     public InventoryReservation(Long userId) {
+        this(userId, null);
+    }
+
+    public InventoryReservation(Long userId, UUID checkoutId) {
         this.userId = userId;
+        this.checkoutId = checkoutId;
         this.status = ReservationStatus.ACTIVE;
         this.createdAt = Instant.now();
     }

@@ -15,6 +15,20 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: flashsalex-order-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      ack-mode: record
+      auto-startup: ${KAFKA_LISTENERS_ENABLED:true}
 
 management:
   endpoints:
@@ -24,3 +38,10 @@ management:
   endpoint:
     health:
       show-details: never
+
+app:
+  kafka:
+    order-create-requested-topic: ${ORDER_CREATE_REQUESTED_TOPIC:flashsalex.order.create-requested}
+    order-created-topic: ${ORDER_CREATED_TOPIC:flashsalex.order.created}
+    payment-completed-topic: ${PAYMENT_COMPLETED_TOPIC:flashsalex.payment.completed}
+    order-payment-recorded-topic: ${ORDER_PAYMENT_RECORDED_TOPIC:flashsalex.order.payment-recorded}

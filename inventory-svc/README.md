@@ -48,6 +48,16 @@ Reservations are idempotent for confirmation and release transitions.
 Inventory remains reserved until one of those transitions succeeds; payment
 orchestration is responsible for confirming or releasing it.
 
+## Checkout Kafka flow
+
+Inventory consumes `flashsalex.checkout.requested`, reserves stock once per
+checkout ID, and emits `flashsalex.inventory.reserved` or
+`flashsalex.inventory.reserve-failed`. It consumes
+`flashsalex.inventory.finalize-requested` to confirm/release the reservation
+and emits `flashsalex.inventory.finalized`. Configure
+`KAFKA_BOOTSTRAP_SERVERS` to the same broker used by Checkout, Order, and
+Payment. The checkout ID is the Kafka key and reservation idempotency key.
+
 ## Tests
 
 Run `./mvnw test`. Tests use an in-memory H2 database and do not require

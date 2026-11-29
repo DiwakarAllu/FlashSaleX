@@ -47,6 +47,9 @@ public class CustomerOrder {
     @Column(name = "payment_id")
     private UUID paymentId;
 
+    @Column(name = "checkout_id", unique = true)
+    private UUID checkoutId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -57,8 +60,13 @@ public class CustomerOrder {
     private List<OrderItem> items = new ArrayList<>();
 
     public CustomerOrder(Long userId, String currency) {
+        this(userId, currency, null);
+    }
+
+    public CustomerOrder(Long userId, String currency, UUID checkoutId) {
         this.userId = userId;
         this.currency = currency;
+        this.checkoutId = checkoutId;
         this.totalAmount = BigDecimal.ZERO;
         this.status = OrderStatus.PENDING_PAYMENT;
     }

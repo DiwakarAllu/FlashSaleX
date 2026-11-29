@@ -1,8 +1,8 @@
 # Order Service
 
 Order Service stores an order's item/price snapshot and payment status in
-MySQL. It does not retrieve live prices or process payment: the trusted
-Checkout Service supplies the item prices and total is calculated here.
+MySQL. It does not retrieve live prices or process payment: Checkout supplies
+the current-price snapshot and Order calculates the total.
 
 ## Run locally
 
@@ -54,6 +54,17 @@ result with the returned order ID:
 Successful payment changes the order to `PLACED`; a declined payment changes
 it to `PAYMENT_FAILED`. Repeating the same result is idempotent; a conflicting
 second result returns `409 Conflict`.
+
+## Checkout Kafka flow
+
+After Inventory emits `flashsalex.inventory.reserved`, Checkout forwards the
+snapshot on `flashsalex.order.create-requested`. Order creates one order per
+checkout ID, then emits `flashsalex.order.created`. It consumes
+`flashsalex.payment.completed` and emits
+`flashsalex.order.payment-recorded` after persisting the payment result.
+Configure `KAFKA_BOOTSTRAP_SERVERS` to the shared broker used by Checkout,
+Inventory, and Payment. Kafka delivery is at least once; checkout ID uniqueness
+and payment-result idempotency make replay safe.
 
 Order statuses also include `SHIPPED`, `DELIVERED`, `CANCELLED`, and
 `REFUNDED` for the fulfillment and post-payment lifecycle. The current API

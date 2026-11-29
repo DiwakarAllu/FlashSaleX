@@ -8,6 +8,7 @@ import com.flashsalex.order.dto.CreateOrderRequest;
 import com.flashsalex.order.dto.PaymentResultRequest;
 import com.flashsalex.order.entity.OrderPaymentStatus;
 import com.flashsalex.order.entity.OrderStatus;
+import com.flashsalex.order.event.CheckoutEvent;
 import com.flashsalex.order.exception.OrderStateException;
 import com.flashsalex.order.exception.ResourceNotFoundException;
 import java.math.BigDecimal;
@@ -17,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.kafka.listener.auto-startup=false")
 class OrderServiceIntegrationTest {
 
     @Autowired
@@ -78,6 +79,58 @@ class OrderServiceIntegrationTest {
 
         assertThatThrownBy(() -> orderService.getOrder(1002L, order.orderId()))
             .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void checkoutOrderCreationIsIdempotent() {
+        CheckoutEvent event = checkoutEvent(UUID.randomUUID());
+
+        var first = orderService.createCheckoutOrder(event);
+        var retry = orderService.createCheckoutOrder(event);
+
+        assertThat(retry.orderId()).isEqualTo(first.orderId());
+        assertThat(retry.totalAmount()).isEqualByComparingTo("44.98");
+    }
+
+    @Test
+    void checkoutPaymentEventUpdatesOrderIdempotently() {
+        CheckoutEvent event = checkoutEvent(UUID.randomUUID());
+        var order = orderService.createCheckoutOrder(event);
+        UUID paymentId = UUID.randomUUID();
+        CheckoutEvent paymentEvent = event.withOrder(
+            "PAYMENT_COMPLETED",
+            order.orderId(),
+            order.totalAmount(),
+            paymentId,
+            OrderPaymentStatus.SUCCEEDED.name()
+        );
+
+        var placed = orderService.applyCheckoutPayment(paymentEvent);
+        var repeated = orderService.applyCheckoutPayment(paymentEvent);
+
+        assertThat(placed.status()).isEqualTo(OrderStatus.PLACED);
+        assertThat(repeated.paymentId()).isEqualTo(paymentId);
+    }
+
+    private CheckoutEvent checkoutEvent(UUID checkoutId) {
+        return new CheckoutEvent(
+            "ORDER_CREATE_REQUESTED",
+            checkoutId,
+            1001L,
+            "USD",
+            "APPROVE",
+            List.of(
+                new CheckoutEvent.Item("product-123", 2, new BigDecimal("19.99")),
+                new CheckoutEvent.Item("product-456", 1, new BigDecimal("5.00"))
+            ),
+            UUID.randomUUID(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+        );
     }
 
     private CreateOrderRequest createRequest() {
