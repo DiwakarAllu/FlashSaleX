@@ -1,0 +1,51 @@
+server:
+  port: ${SERVER_PORT:8088}
+
+spring:
+  application:
+    name: checkout-svc
+  datasource:
+    url: jdbc:mysql://${CHECKOUT_DB_HOST:localhost}:${CHECKOUT_DB_PORT:3308}/${CHECKOUT_DB_NAME:flashsalex_checkout}?serverTimezone=UTC
+    username: ${CHECKOUT_DB_USERNAME:checkout}
+    password: ${CHECKOUT_DB_PASSWORD:checkout}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      group-id: flashsalex-checkout-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+      auto-startup: ${KAFKA_LISTENERS_ENABLED:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  checkout:
+    pending-event-retry-ms: ${CHECKOUT_EVENT_RETRY_MS:5000}
+  services:
+    cart-url: ${CART_SERVICE_URL:http://localhost:8084}
+    product-url: ${PRODUCT_SERVICE_URL:http://localhost:9000}
+  kafka:
+    checkout-topic: ${CHECKOUT_TOPIC:flashsalex.checkout.requested}
+    inventory-reserved-topic: ${INVENTORY_RESERVED_TOPIC:flashsalex.inventory.reserved}
+    inventory-reserve-failed-topic: ${INVENTORY_RESERVE_FAILED_TOPIC:flashsalex.inventory.reserve-failed}
+    order-create-requested-topic: ${ORDER_CREATE_REQUESTED_TOPIC:flashsalex.order.create-requested}
+    order-created-topic: ${ORDER_CREATED_TOPIC:flashsalex.order.created}
+    payment-process-requested-topic: ${PAYMENT_PROCESS_REQUESTED_TOPIC:flashsalex.payment.process-requested}
+    order-payment-recorded-topic: ${ORDER_PAYMENT_RECORDED_TOPIC:flashsalex.order.payment-recorded}
+    inventory-finalize-requested-topic: ${INVENTORY_FINALIZE_REQUESTED_TOPIC:flashsalex.inventory.finalize-requested}
+    inventory-finalized-topic: ${INVENTORY_FINALIZED_TOPIC:flashsalex.inventory.finalized}

@@ -16,6 +16,20 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: flashsalex-inventory-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      ack-mode: record
+      auto-startup: ${KAFKA_LISTENERS_ENABLED:true}
 
 management:
   endpoints:
@@ -25,3 +39,11 @@ management:
   endpoint:
     health:
       show-details: never
+
+app:
+  kafka:
+    checkout-requested-topic: ${CHECKOUT_REQUESTED_TOPIC:flashsalex.checkout.requested}
+    inventory-reserved-topic: ${INVENTORY_RESERVED_TOPIC:flashsalex.inventory.reserved}
+    inventory-reserve-failed-topic: ${INVENTORY_RESERVE_FAILED_TOPIC:flashsalex.inventory.reserve-failed}
+    inventory-finalize-requested-topic: ${INVENTORY_FINALIZE_REQUESTED_TOPIC:flashsalex.inventory.finalize-requested}
+    inventory-finalized-topic: ${INVENTORY_FINALIZED_TOPIC:flashsalex.inventory.finalized}

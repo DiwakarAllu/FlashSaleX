@@ -23,4 +23,6 @@ public interface InventoryReservationRepository
         @Param("reservationId") UUID reservationId,
         @Param("userId") Long userId
     );
+
+    Optional<InventoryReservation> findByCheckoutId(UUID checkoutId);
 }

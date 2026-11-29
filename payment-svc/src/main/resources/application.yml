@@ -9,6 +9,20 @@ spring:
     username: ${PAYMENT_DB_USERNAME:postgres}
     password: ${PAYMENT_DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: flashsalex-payment-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      ack-mode: record
+      auto-startup: ${KAFKA_LISTENERS_ENABLED:true}
   jpa:
     hibernate:
       ddl-auto: update
@@ -29,3 +43,6 @@ management:
 app:
   payment:
     mock-mode: ${PAYMENT_MOCK_MODE:true}
+  kafka:
+    payment-process-requested-topic: ${PAYMENT_PROCESS_REQUESTED_TOPIC:flashsalex.payment.process-requested}
+    payment-completed-topic: ${PAYMENT_COMPLETED_TOPIC:flashsalex.payment.completed}

@@ -9,6 +9,7 @@ import com.flashsalex.order.entity.CustomerOrder;
 import com.flashsalex.order.entity.OrderItem;
 import com.flashsalex.order.entity.OrderPaymentStatus;
 import com.flashsalex.order.entity.OrderStatus;
+import com.flashsalex.order.event.CheckoutEvent;
 import com.flashsalex.order.exception.OrderStateException;
 import com.flashsalex.order.exception.ResourceNotFoundException;
 import com.flashsalex.order.repository.OrderRepository;
@@ -16,6 +17,8 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,7 +34,36 @@ public class OrderService {
 
     @Transactional
     public OrderResponse createOrder(Long userId, CreateOrderRequest request) {
-        CustomerOrder order = new CustomerOrder(userId, request.currency());
+        return createOrder(userId, request, null);
+    }
+
+    @Transactional
+    public OrderResponse createCheckoutOrder(CheckoutEvent event) {
+        CustomerOrder existing = orderRepository.findByCheckoutId(event.checkoutId())
+            .orElse(null);
+        if (existing != null) {
+            verifySameCheckout(existing, event);
+            return toResponse(existing);
+        }
+        CreateOrderRequest request = new CreateOrderRequest(
+            event.items().stream()
+                .map(item -> new CreateOrderItemRequest(
+                    item.productId(),
+                    item.quantity(),
+                    item.unitPrice()
+                ))
+                .toList(),
+            event.currency()
+        );
+        return createOrder(event.userId(), request, event.checkoutId());
+    }
+
+    private OrderResponse createOrder(
+        Long userId,
+        CreateOrderRequest request,
+        java.util.UUID checkoutId
+    ) {
+        CustomerOrder order = new CustomerOrder(userId, request.currency(), checkoutId);
         Set<String> productIds = new HashSet<>();
 
         for (CreateOrderItemRequest item : request.items()) {
@@ -72,12 +104,63 @@ public class OrderService {
         if (order.getStatus() == targetStatus && request.paymentId().equals(order.getPaymentId())) {
             return toResponse(order);
         }
+
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
             throw new OrderStateException("Payment result has already been recorded for this order");
         }
 
         order.applyPayment(request.paymentId(), request.status());
         return toResponse(order);
+    }
+
+    @Transactional
+    public OrderResponse applyCheckoutPayment(CheckoutEvent event) {
+        if (event.orderId() == null || event.paymentId() == null
+            || event.paymentStatus() == null || event.userId() == null) {
+            throw new IllegalArgumentException("Payment event is missing required order details");
+        }
+        CustomerOrder order = orderRepository.findByCheckoutIdForUpdate(event.checkoutId())
+            .orElseThrow(() -> new ResourceNotFoundException("Order not found for checkout"));
+        if (!order.getOrderId().equals(event.orderId())
+            || !order.getUserId().equals(event.userId())) {
+            throw new OrderStateException("Payment event does not match the checkout order");
+        }
+        OrderPaymentStatus status = OrderPaymentStatus.valueOf(event.paymentStatus());
+        OrderStatus targetStatus = status == OrderPaymentStatus.SUCCEEDED
+            ? OrderStatus.PLACED
+            : OrderStatus.PAYMENT_FAILED;
+        if (order.getStatus() == targetStatus && event.paymentId().equals(order.getPaymentId())) {
+            return toResponse(order);
+        }
+
+        if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            throw new OrderStateException("Payment result has already been recorded for this order");
+        }
+        order.applyPayment(event.paymentId(), status);
+        return toResponse(order);
+    }
+
+    private void verifySameCheckout(CustomerOrder order, CheckoutEvent event) {
+        if (!order.getUserId().equals(event.userId())
+            || !order.getCurrency().equals(event.currency())) {
+            throw new OrderStateException("Checkout ID was reused with different order details");
+        }
+        Map<String, CheckoutEvent.Item> requestedItems = new HashMap<>();
+        for (CheckoutEvent.Item item : event.items()) {
+            if (requestedItems.put(item.productId(), item) != null) {
+                throw new OrderStateException("Checkout contains duplicate product IDs");
+            }
+        }
+        if (requestedItems.size() != order.getItems().size()) {
+            throw new OrderStateException("Checkout ID was reused with different order items");
+        }
+        for (OrderItem item : order.getItems()) {
+            CheckoutEvent.Item requested = requestedItems.get(item.getProductId());
+            if (requested == null || requested.quantity() != item.getQuantity()
+                || requested.unitPrice().compareTo(item.getUnitPrice()) != 0) {
+                throw new OrderStateException("Checkout ID was reused with different order items");
+            }
+        }
     }
 
     private OrderResponse toResponse(CustomerOrder order) {

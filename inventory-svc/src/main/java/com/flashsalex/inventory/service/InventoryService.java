@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,7 +55,32 @@ public class InventoryService {
 
     @Transactional
     public ReservationResponse reserve(Long userId, ReservationRequest request) {
+        return reserve(userId, null, request);
+    }
+
+    @Transactional
+    public ReservationResponse reserve(Long userId, UUID checkoutId, ReservationRequest request) {
         TreeMap<String, Integer> quantities = aggregateItems(request.items());
+        if (checkoutId != null) {
+            InventoryReservation existing = reservationRepository
+                .findByCheckoutId(checkoutId)
+                .orElse(null);
+            if (existing != null) {
+                if (!existing.getUserId().equals(userId)) {
+                    throw new IllegalArgumentException("Checkout ID belongs to another user");
+                }
+                TreeMap<String, Integer> existingQuantities = new TreeMap<>();
+                existing.getItems().forEach(item ->
+                    existingQuantities.put(item.getProductId(), item.getQuantity())
+                );
+                if (!existingQuantities.equals(quantities)) {
+                    throw new IllegalArgumentException(
+                        "Checkout ID was already used with different reservation items"
+                    );
+                }
+                return toReservationResponse(existing);
+            }
+        }
 
         for (var item : quantities.entrySet()) {
             InventoryStock stock = stockRepository.findByProductIdForUpdate(item.getKey())
@@ -68,7 +94,7 @@ public class InventoryService {
             }
         }
 
-        InventoryReservation reservation = new InventoryReservation(userId);
+        InventoryReservation reservation = new InventoryReservation(userId, checkoutId);
         quantities.forEach(reservation::addItem);
         return toReservationResponse(reservationRepository.save(reservation));
     }
@@ -97,6 +123,7 @@ public class InventoryService {
         if (reservation.getStatus() == ReservationStatus.RELEASED) {
             return toReservationResponse(reservation);
         }
+
         if (reservation.getStatus() == ReservationStatus.CONFIRMED) {
             throw new ReservationStateException("Confirmed reservation cannot be released");
         }
@@ -107,6 +134,28 @@ public class InventoryService {
         }
         reservation.release();
         return toReservationResponse(reservation);
+    }
+
+    @Transactional
+    public ReservationResponse finalizeCheckout(
+        Long userId,
+        UUID checkoutId,
+        UUID reservationId,
+        boolean paymentSucceeded
+    ) {
+        InventoryReservation reservation = reservationRepository.findByCheckoutId(checkoutId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "Reservation not found for checkout"
+            ));
+        if (!reservation.getReservationId().equals(reservationId)
+            || !reservation.getUserId().equals(userId)) {
+            throw new ReservationStateException(
+                "Reservation does not match the checkout request"
+            );
+        }
+        return paymentSucceeded
+            ? confirm(userId, reservationId)
+            : release(userId, reservationId);
     }
 
     private TreeMap<String, Integer> aggregateItems(List<ReservationItemRequest> items) {
