@@ -1,6 +1,7 @@
 package com.flashsalex.gateway;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -48,6 +50,10 @@ class GatewayRoutingIntegrationTest {
     @DynamicPropertySource
     static void upstreamProperties(DynamicPropertyRegistry registry) {
         registry.add(
+            "app.services.user-url",
+            () -> "http://localhost:" + UPSTREAM.getAddress().getPort()
+        );
+        registry.add(
             "app.services.cart-url",
             () -> "http://localhost:" + UPSTREAM.getAddress().getPort()
         );
@@ -55,14 +61,18 @@ class GatewayRoutingIntegrationTest {
             "app.services.product-url",
             () -> "http://localhost:" + UPSTREAM.getAddress().getPort()
         );
+        registry.add(
+            "app.services.search-url",
+            () -> "http://localhost:" + UPSTREAM.getAddress().getPort()
+        );
     }
 
     @Test
     void protectedRouteRequiresTokenAndForwardsVerifiedUserIdentity() throws Exception {
-        mockMvc.perform(get("/cart").header("X-User-Id", "999"))
+        mockMvc.perform(get("/api/v1/cart").header("X-User-Id", "999"))
             .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/cart")
+        mockMvc.perform(get("/api/v1/cart")
                 .header("Authorization", "Bearer " + tokenFor("42"))
                 .header("X-User-Id", "999"))
             .andExpect(status().isOk())
@@ -73,6 +83,22 @@ class GatewayRoutingIntegrationTest {
     void publicProductRouteForwardsWithoutTrustingClientIdentityHeader() throws Exception {
         mockMvc.perform(get("/api/v1/products/search?q=flash")
                 .header("X-User-Id", "999"))
+            .andExpect(status().isOk())
+            .andExpect(content().string("user=missing"));
+    }
+
+    @Test
+    void publicUserSignupRouteUsesVersionedPrefix() throws Exception {
+        mockMvc.perform(post("/api/v1/users/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+            .andExpect(status().isOk())
+            .andExpect(content().string("user=missing"));
+    }
+
+    @Test
+    void publicSearchRouteUsesVersionedPrefix() throws Exception {
+        mockMvc.perform(get("/api/v1/search?q=flash"))
             .andExpect(status().isOk())
             .andExpect(content().string("user=missing"));
     }
