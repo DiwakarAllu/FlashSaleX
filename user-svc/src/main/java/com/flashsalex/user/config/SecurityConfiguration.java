@@ -19,7 +19,7 @@ public class SecurityConfiguration {
 			.csrf(AbstractHttpConfigurer::disable)
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(authorize -> authorize
-				.requestMatchers("/users/signup", "/users/login").permitAll()
+				.requestMatchers("/api/v1/users/signup", "/api/v1/users/login").permitAll()
 				.requestMatchers("/actuator/health", "/actuator/info").permitAll()
 				.anyRequest().authenticated()
 			)

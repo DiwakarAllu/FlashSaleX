@@ -46,9 +46,8 @@ advance after Kafka acknowledges an event.
    is `localhost:9092`; service containers use `kafka:29092`. Databases and
    Elasticsearch are intentionally not published to host ports.
 
-The source Compose file builds `cdc-svc` from the repository. The share bundle
-uses published images, so publish the new CDC image and updated Search image
-before pulling and running the complete stack from that bundle.
+The source Compose file can build `cdc-svc` from the repository. The share
+bundle uses the published service images, including CDC and Search.
 
 `docker compose down` stops and removes the stack containers but retains
 database volumes. To reset this disposable local stack, `docker compose down
