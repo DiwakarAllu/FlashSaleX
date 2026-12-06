@@ -56,9 +56,9 @@ public class GatewayProxyController {
             "/api/v1/orders", orderUrl,
             "/api/v1/products", productUrl,
             "/api/v1/inventory", inventoryUrl,
-            "/users", userUrl,
-            "/cart", cartUrl,
-            "/search", searchUrl
+            "/api/v1/users", userUrl,
+            "/api/v1/cart", cartUrl,
+            "/api/v1/search", searchUrl
         );
     }
 

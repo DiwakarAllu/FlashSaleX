@@ -7,13 +7,15 @@ defaults when running in containers.
 
 ## Routes
 
+All externally exposed routes use the `/api/v1/...` prefix.
+
 | Prefix | Service |
 | --- | --- |
-| `/users/**` | User Service |
+| `/api/v1/users/**` | User Service |
 | `/api/v1/products/**` | Product Service |
 | `/api/v1/inventory/**` | Inventory Service |
-| `/search/**` | Search Service |
-| `/cart/**` | Cart Service |
+| `/api/v1/search/**` | Search Service |
+| `/api/v1/cart/**` | Cart Service |
 | `/api/v1/checkouts/**` | Checkout Service |
 | `/api/v1/orders/**` | Order Service |
 | `/api/v1/payments/**` | Payment Service |

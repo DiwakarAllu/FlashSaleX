@@ -6,10 +6,9 @@ This folder runs the published FlashSaleX service images from the public
 The Compose file pulls the service images and required infrastructure images
 directly; no image archive or source build is needed.
 
-The complete stack now includes CDC Service, which streams MongoDB product
-changes to Search through Kafka. Before this bundle can start the complete
-stack, publish the new `cdc-svc` image and an updated `search-svc` image with
-the Kafka listener and matching product topic configuration.
+The complete stack includes CDC Service, which streams MongoDB product changes
+to Search through Kafka. The bundle uses the published `cdc-svc` and
+`search-svc` images with the matching product topic configuration.
 
 ## Run on another machine
 

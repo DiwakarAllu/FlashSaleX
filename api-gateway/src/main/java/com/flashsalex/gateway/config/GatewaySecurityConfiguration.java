@@ -61,8 +61,12 @@ public class GatewaySecurityConfiguration {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                .requestMatchers("/users/signup", "/users/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/products/**", "/search/**").permitAll()
+                .requestMatchers("/api/v1/users/signup", "/api/v1/users/login").permitAll()
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/v1/products/**",
+                    "/api/v1/search/**"
+                ).permitAll()
                 .anyRequest().authenticated()
             )
             .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))

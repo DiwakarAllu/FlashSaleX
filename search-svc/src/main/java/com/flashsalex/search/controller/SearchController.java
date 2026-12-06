@@ -15,7 +15,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 
 @RestController
-@RequestMapping("/search")
+@RequestMapping("/api/v1/search")
 @RequiredArgsConstructor
 @Validated
 public class SearchController {
