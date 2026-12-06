@@ -68,6 +68,24 @@ class ProductCdcConsumerTests {
     }
 
     @Test
+    void removesSoftDeletedProductsFromTheIndex() {
+        String event = """
+                {
+                  "op": "u",
+                  "after": {
+                    "_id": "product-1",
+                    "title": "Phone",
+                    "active": false
+                  }
+                }
+                """;
+
+        consumer.consume(new ConsumerRecord<>("products", 0, 0L, null, event));
+
+        verify(repository).deleteById("product-1");
+    }
+
+    @Test
     void propagatesIndexingFailuresSoKafkaDoesNotAcknowledgeTheEvent() {
         doThrow(new IllegalStateException("Elasticsearch unavailable"))
                 .when(repository)
