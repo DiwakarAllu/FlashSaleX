@@ -1,32 +1,20 @@
 # FlashSaleX Docker bundle
 
-This folder contains Compose configuration and instructions. The image archive
-is intentionally not stored in Git: it is about 2.5 GB and exceeds GitHub's
-per-file limit. Transfer the archive separately from this folder.
+This folder runs the published FlashSaleX service images from the public
+`diwakarallu` Docker Hub namespace, using distinct repositories such as
+`diwakarallu/flashsalex-user-svc:v1` to avoid collisions with other projects.
+The Compose file pulls the service images and required infrastructure images
+directly; no image archive or source build is needed.
 
-On a machine with the FlashSaleX images loaded, create the archive with:
-
-```sh
-docker save apache/kafka:4.1.1 docker.elastic.co/elasticsearch/elasticsearch:9.4.8 \
-  flashsalex/api-gateway:local flashsalex/cart-svc:local flashsalex/checkout-svc:local \
-  flashsalex/inventory-svc:local flashsalex/notification-svc:local flashsalex/order-svc:local \
-  flashsalex/payment-svc:local flashsalex/product-svc:local flashsalex/search-svc:local \
-  flashsalex/user-svc:local mongo:8 mysql:8.4 postgres:17 | gzip -1 > flashsalex-images.tar.gz
-```
-
-This needs roughly 2.5 GB of free space. Keep the generated archive outside the
-Git repository and send it alongside this folder.
+The complete stack now includes CDC Service, which streams MongoDB product
+changes to Search through Kafka. Before this bundle can start the complete
+stack, publish the new `cdc-svc` image and an updated `search-svc` image with
+the Kafka listener and matching product topic configuration.
 
 ## Run on another machine
 
 1. Install Docker Engine and the Docker Compose plugin.
-2. Load all bundled images:
-
-   ```sh
-   docker load --input flashsalex-images.tar.gz
-   ```
-
-3. Create a local environment file and replace the placeholders with credentials
+2. Create a local environment file and replace the placeholders with credentials
    unique to that machine:
 
    ```sh
@@ -34,14 +22,15 @@ Git repository and send it alongside this folder.
    ```
 
    Generate `JWT_SECRET` with `openssl rand -base64 32`.
-4. Start the stack:
+3. Pull the published images and start the stack:
 
    ```sh
+   docker compose --env-file .env.docker pull
    docker compose --env-file .env.docker up -d
    ```
 
    The API Gateway is available at `http://localhost:8080`.
-5. To stop the stack while keeping its database data:
+4. To stop the stack while keeping its database data:
 
    ```sh
    docker compose --env-file .env.docker down

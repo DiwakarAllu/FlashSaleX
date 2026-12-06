@@ -25,4 +25,4 @@ management:
 
 app:
   kafka:
-    product-topic: ${PRODUCT_TOPIC:flashsalex.flashsalex_products.products}
+    product-topic: ${PRODUCT_TOPIC:flashsalex.flashsalex-products.products}

@@ -7,6 +7,12 @@ Docker network. Only the API Gateway and Kafka host listener are published.
 Service containers run as a non-root user and load secrets from runtime
 environment variables.
 
+The CDC service tails MongoDB product change streams and publishes
+Debezium-compatible records to Kafka for Search Service. The MongoDB product
+database runs as a single-node replica set because MongoDB change streams
+require a replica set. CDC offsets are stored in the product database and only
+advance after Kafka acknowledges an event.
+
 ## Setup
 
 1. Copy `.env.docker.example` to `.env.docker`.
@@ -21,16 +27,28 @@ environment variables.
    docker compose --env-file .env.docker ps
    ```
 
-4. Repeat for the remaining services, or build/start the full stack after the
-   initial image-by-image checks:
+   For CDC, start Kafka and the MongoDB product database before building and
+   starting `cdc-svc`; Compose initializes the MongoDB replica set through its
+   health check. `search-svc` waits for CDC to become healthy.
+
+4. Repeat for the remaining services, or pull the published service images and
+   start the full stack:
 
    ```sh
-   docker compose --env-file .env.docker up -d --build
+   docker compose --env-file .env.docker pull
+   docker compose --env-file .env.docker up -d
    ```
+
+   To build the images from the checked-out source instead, use
+   `docker compose --env-file .env.docker up -d --build`.
 
 5. The gateway is available at `http://localhost:8080`. Kafka's host listener
    is `localhost:9092`; service containers use `kafka:29092`. Databases and
    Elasticsearch are intentionally not published to host ports.
+
+The source Compose file builds `cdc-svc` from the repository. The share bundle
+uses published images, so publish the new CDC image and updated Search image
+before pulling and running the complete stack from that bundle.
 
 `docker compose down` stops and removes the stack containers but retains
 database volumes. To reset this disposable local stack, `docker compose down
