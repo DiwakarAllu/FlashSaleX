@@ -9,6 +9,13 @@ spring:
     username: ${INVENTORY_DB_USERNAME:postgres}
     password: ${INVENTORY_DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
+      validation-timeout: ${DB_VALIDATION_TIMEOUT_MS:2000}
+      data-source-properties:
+        connectTimeout: ${DB_CONNECT_TIMEOUT_SECONDS:5}
+        socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:10}
+        tcpKeepAlive: true
   jpa:
     hibernate:
       ddl-auto: update

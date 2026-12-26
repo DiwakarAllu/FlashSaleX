@@ -203,6 +203,11 @@ Docker Compose stack provides an integration environment for cross-service
 flows. For container checks and test scenarios, see
 [CONTAINERS.md](./CONTAINERS.md).
 
+Concurrency and performance test status, evidence, and remaining gaps are
+tracked in [TESTING_REPORT.md](./TESTING_REPORT.md).
+For a local k6 Inventory load profile with a live dashboard and HTML export,
+see [tests/k6/README.md](./tests/k6/README.md).
+
 ## Current scope
 
 Payment outcomes are simulated; no external payment provider is integrated.

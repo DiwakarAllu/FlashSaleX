@@ -13,6 +13,12 @@ import com.flashsalex.inventory.repository.InventoryReservationRepository;
 import com.flashsalex.inventory.repository.InventoryStockRepository;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -116,6 +122,55 @@ class InventoryServiceIntegrationTest {
             checkoutId,
             request(new ReservationItemRequest("phone-1", 1))
         )).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void concurrentReservationsNeverExceedAvailableStock() throws Exception {
+        int initialStock = 100;
+        int requestCount = 1000;
+        int workerCount = 64;
+        inventoryService.addStock("phone-1", new StockAdjustmentRequest(initialStock));
+
+        ExecutorService executor = Executors.newFixedThreadPool(workerCount);
+        CountDownLatch workersReady = new CountDownLatch(workerCount);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> attempts = IntStream.range(0, requestCount)
+            .mapToObj(index -> executor.submit(() -> {
+                workersReady.countDown();
+                if (!start.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting to start reservation test");
+                }
+                try {
+                    inventoryService.reserve(
+                        (long) index + 1,
+                        request(new ReservationItemRequest("phone-1", 1))
+                    );
+                    return true;
+                } catch (InsufficientStockException exception) {
+                    return false;
+                }
+            }))
+            .toList();
+
+        try {
+            assertThat(workersReady.await(30, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            long successfulReservations = 0;
+            for (Future<Boolean> attempt : attempts) {
+                if (attempt.get(120, TimeUnit.SECONDS)) {
+                    successfulReservations++;
+                }
+            }
+
+            assertThat(successfulReservations).isEqualTo(initialStock);
+            assertThat(inventoryService.getStock("phone-1").availableQuantity()).isZero();
+            assertThat(inventoryService.getStock("phone-1").reservedQuantity())
+                .isEqualTo(initialStock);
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private ReservationRequest request(ReservationItemRequest... items) {
