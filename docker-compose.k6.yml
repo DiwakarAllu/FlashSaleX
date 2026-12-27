@@ -1,0 +1,56 @@
+services:
+  inventory-db:
+    image: postgres:17
+    mem_limit: 256m
+    environment:
+      POSTGRES_DB: flashsalex_inventory
+      POSTGRES_USER: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  inventory-svc:
+    image: flashsalex-inventory-svc:k6
+    build:
+      context: ./inventory-svc
+    mem_limit: 512m
+    environment:
+      SERVER_PORT: 8085
+      INVENTORY_DB_URL: jdbc:postgresql://inventory-db:5432/flashsalex_inventory
+      INVENTORY_DB_USERNAME: postgres
+      INVENTORY_DB_PASSWORD: ""
+      KAFKA_LISTENERS_ENABLED: "false"
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18085:8085"
+
+  k6:
+    image: grafana/k6:0.56.0
+    mem_limit: ${K6_MEM_LIMIT:-256m}
+    user: "${K6_UID:-1000}:${K6_GID:-1000}"
+    profiles: ["loadtest"]
+    environment:
+      BASE_URL: http://inventory-svc:8085
+      STOCK: ${STOCK:-100}
+      SPIKE_VUS: ${SPIKE_VUS:-50}
+      ONE_SHOT: ${ONE_SHOT:-false}
+      K6_WEB_DASHBOARD: "true"
+      K6_WEB_DASHBOARD_HOST: 0.0.0.0
+      K6_WEB_DASHBOARD_PORT: "5665"
+      K6_WEB_DASHBOARD_PERIOD: 1s
+      K6_WEB_DASHBOARD_OPEN: "false"
+      K6_WEB_DASHBOARD_EXPORT: /reports/inventory-spike.html
+    volumes:
+      - ./tests/k6:/scripts:ro
+      - ./tests/k6/reports:/reports
+    command: ["run", "/scripts/inventory-spike.js"]
+    depends_on:
+      inventory-svc:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5665:5665"

@@ -59,11 +59,18 @@ Consumers use the checkout ID as the Kafka key and persist idempotency in their
 own service database. They publish downstream events synchronously and rely on
 Kafka redelivery after processing failures; this is at-least-once delivery,
 not a distributed transaction. Checkout retries any initial event not
-acknowledged by Kafka after service restarts. An authenticated gateway must set `X-User-Id`;
-that header alone is not authentication.
+acknowledged by Kafka after service restarts. It also persists and retries
+inventory-finalization commands. If Inventory explicitly rejects finalization
+after a successful payment, Checkout requests an idempotent mock refund and
+reservation release. The checkout becomes `COMPENSATED` only after both results
+are confirmed; unresolved work remains visible as `RECONCILIATION_REQUIRED` and
+continues retrying. Polling the checkout response exposes the recovery state,
+attempt counts, and confirmations. These refunds only update the simulated
+Payment Service record; no payment provider is integrated.
 
-Shipping, cancellation, refunds, and automatic reservation expiry are not part
-of this checkout saga yet. A real payment provider is also not configured.
+Shipping, cancellation, and automatic reservation expiry are not part of this
+checkout saga. An authenticated gateway must set `X-User-Id`; that header alone
+is not authentication.
 
 ## Tests
 

@@ -44,9 +44,15 @@ public class ProductCdcConsumer {
                     );
                 }
 
-                ProductSearchDocument product = mapProduct(after);
-                repository.save(product);
-                log.info("Product indexed successfully: {}", product.getProductId());
+                String productId = mongoId(after.path("_id"));
+                if (!after.path("active").asBoolean(true)) {
+                    repository.deleteById(productId);
+                    log.info("Inactive product removed from index: {}", productId);
+                } else {
+                    ProductSearchDocument product = mapProduct(after);
+                    repository.save(product);
+                    log.info("Product indexed successfully: {}", product.getProductId());
+                }
             }
             case "d" -> {
                 JsonNode beforeId = event.path("before").path("_id");

@@ -19,7 +19,7 @@ public class CartServiceClient {
     public Cart getCart(Long userId) {
         try {
             Cart cart = restClient.get()
-                .uri("/cart")
+                .uri("/api/v1/cart")
                 .header("X-User-Id", userId.toString())
                 .retrieve()
                 .body(Cart.class);
@@ -37,7 +37,7 @@ public class CartServiceClient {
     public void clearCart(Long userId) {
         try {
             restClient.delete()
-                .uri("/cart")
+                .uri("/api/v1/cart")
                 .header("X-User-Id", userId.toString())
                 .retrieve()
                 .toBodilessEntity();

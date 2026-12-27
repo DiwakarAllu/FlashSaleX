@@ -1,6 +1,10 @@
 HELP.md
 .env.docker
 # /docker-share/
+
+/tests/k6/reports/*
+!/tests/k6/reports/.gitkeep
+
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/

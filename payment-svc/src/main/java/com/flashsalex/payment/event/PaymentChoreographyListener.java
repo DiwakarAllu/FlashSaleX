@@ -25,7 +25,6 @@ public class PaymentChoreographyListener {
     private String paymentProcessRequestedTopic;
     @Value("${app.kafka.payment-completed-topic}")
     private String paymentCompletedTopic;
-
     @KafkaListener(topics = "${app.kafka.payment-process-requested-topic}")
     public void processPayment(String payload) {
         CheckoutEvent event = readEvent(payload);
@@ -41,6 +40,26 @@ public class PaymentChoreographyListener {
         );
         publish(paymentCompletedTopic, event.withPayment(
             "PAYMENT_COMPLETED",
+            payment.paymentId(),
+            payment.status().name()
+        ));
+    }
+
+    @KafkaListener(topics = "${app.kafka.payment-refund-requested-topic}")
+    public void refundPayment(String payload) {
+        CheckoutEvent event = readEvent(payload);
+        if (event.checkoutId() == null || event.userId() == null || event.orderId() == null
+            || event.paymentId() == null) {
+            throw new IllegalArgumentException("Refund event is missing required payment details");
+        }
+        var payment = paymentService.refundCheckoutPayment(
+            event.userId(),
+            event.checkoutId(),
+            event.orderId(),
+            event.paymentId()
+        );
+        publish(paymentCompletedTopic, event.withPayment(
+            "PAYMENT_REFUNDED",
             payment.paymentId(),
             payment.status().name()
         ));

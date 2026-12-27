@@ -43,16 +43,18 @@ use `DB_HOST=user-mysql` and `DB_PORT=3306` instead; do not use host networking.
 
 ## API
 
+All endpoints are relative to the versioned `/api/v1` API base path.
+
 | Method | Path | Purpose | Authentication |
 | --- | --- | --- | --- |
-| `POST` | `/users/signup` | Register a user | Public |
-| `POST` | `/users/login` | Validate credentials and return an access token | Public |
-| `GET` | `/users/profile` | Get the authenticated user's profile | Bearer token |
-| `PUT` | `/users/profile` | Update the authenticated user's name and email | Bearer token |
-| `POST` | `/users/addresses` | Add an address to the authenticated user | Bearer token |
-| `GET` | `/users/addresses` | List the authenticated user's addresses | Bearer token |
-| `PUT` | `/users/addresses/{id}` | Update an address owned by the authenticated user | Bearer token |
-| `DELETE` | `/users/addresses/{id}` | Delete an address owned by the authenticated user | Bearer token |
+| `POST` | `/api/v1/users/signup` | Register a user | Public |
+| `POST` | `/api/v1/users/login` | Validate credentials and return an access token | Public |
+| `GET` | `/api/v1/users/profile` | Get the authenticated user's profile | Bearer token |
+| `PUT` | `/api/v1/users/profile` | Update the authenticated user's name and email | Bearer token |
+| `POST` | `/api/v1/users/addresses` | Add an address to the authenticated user | Bearer token |
+| `GET` | `/api/v1/users/addresses` | List the authenticated user's addresses | Bearer token |
+| `PUT` | `/api/v1/users/addresses/{id}` | Update an address owned by the authenticated user | Bearer token |
+| `DELETE` | `/api/v1/users/addresses/{id}` | Delete an address owned by the authenticated user | Bearer token |
 
 Signup request:
 

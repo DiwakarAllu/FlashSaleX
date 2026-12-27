@@ -7,14 +7,17 @@ import com.flashsalex.checkout.dto.CheckoutAccepted;
 import com.flashsalex.checkout.dto.CheckoutResponse;
 import com.flashsalex.checkout.dto.CheckoutRequest;
 import com.flashsalex.checkout.entity.Checkout;
+import com.flashsalex.checkout.entity.CheckoutRecoveryState;
 import com.flashsalex.checkout.entity.CheckoutStatus;
 import com.flashsalex.checkout.event.CheckoutEvent;
 import com.flashsalex.checkout.event.CheckoutRequestedEvent;
 import com.flashsalex.checkout.event.CheckoutRequestedEvent.Item;
 import com.flashsalex.checkout.repository.CheckoutRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +52,12 @@ public class CheckoutService {
     private String paymentProcessRequestedTopic;
     @Value("${app.kafka.inventory-finalize-requested-topic}")
     private String inventoryFinalizeRequestedTopic;
+    @Value("${app.kafka.payment-refund-requested-topic}")
+    private String paymentRefundRequestedTopic;
+    @Value("${app.checkout.recovery-retry-ms:5000}")
+    private long recoveryRetryMs;
+    @Value("${app.checkout.reconciliation-attempt-threshold:5}")
+    private int reconciliationAttemptThreshold;
 
     public CheckoutAccepted startCheckout(
         Long userId,
@@ -142,6 +151,32 @@ public class CheckoutService {
         }
     }
 
+    @Scheduled(fixedDelayString = "${app.checkout.recovery-retry-ms:5000}")
+    public void retryPendingRecoveries() {
+        List<Checkout> pending = checkoutRepository
+            .findTop100ByRecoveryStateInAndNextRecoveryAttemptAtLessThanEqualOrderByUpdatedAtAsc(
+                List.of(
+                    CheckoutRecoveryState.FINALIZATION_PENDING,
+                    CheckoutRecoveryState.FINALIZATION_RETRYING,
+                    CheckoutRecoveryState.COMPENSATING,
+                    CheckoutRecoveryState.RECONCILIATION_REQUIRED
+                ),
+                Instant.now()
+            );
+        for (Checkout checkout : pending) {
+            try {
+                if (checkout.isCompensationRequired()) {
+                    publishCompensationAttempt(checkout);
+                } else {
+                    publishFinalizationAttempt(checkout, true);
+                }
+            } catch (CheckoutUnavailableException ex) {
+                log.error("Failed to publish recovery event for checkout {}",
+                    checkout.getCheckoutId(), ex);
+            }
+        }
+    }
+
     private void publishInitialEvent(Checkout checkout) {
         publishPayload(checkoutTopic, checkout.getCheckoutId(), checkout.getEventPayload());
         checkoutRepository.markEventPublished(checkout.getCheckoutId());
@@ -190,9 +225,29 @@ public class CheckoutService {
         if (isTerminal(checkout.getStatus())) {
             return;
         }
+        if ("REFUNDED".equals(event.paymentStatus()) && checkout.isCompensationRequired()) {
+            verifyRecoveryIdentity(checkout, event);
+            checkout.confirmRefund();
+            completeCompensationIfReady(checkout);
+            checkoutRepository.save(checkout);
+            return;
+        }
+        if (!"SUCCEEDED".equals(event.paymentStatus())
+            && !"FAILED".equals(event.paymentStatus())) {
+            throw new IllegalArgumentException("Payment result has an unsupported status");
+        }
+        if (checkout.getRecoveryState() != CheckoutRecoveryState.NOT_REQUIRED) {
+            return;
+        }
+        verifyRecoveryIdentity(checkout, event);
         checkout.recordPayment(event.orderId(), event.paymentId());
+        CheckoutEvent finalizationEvent = event.withType("INVENTORY_FINALIZE_REQUESTED");
+        checkout.beginInventoryFinalization(
+            serialize(finalizationEvent),
+            Instant.now().plusMillis(recoveryRetryMs)
+        );
         checkoutRepository.save(checkout);
-        publishEvent(inventoryFinalizeRequestedTopic, event.withType("INVENTORY_FINALIZE_REQUESTED"));
+        publishFinalizationAttempt(checkout, false);
     }
 
     public void inventoryFinalized(CheckoutEvent event) {
@@ -200,23 +255,168 @@ public class CheckoutService {
         if (isTerminal(checkout.getStatus())) {
             return;
         }
-        CheckoutStatus status;
-        String reason = event.error();
+        verifyRecoveryIdentity(checkout, event);
+        if (checkout.isCompensationRequired()) {
+            if ("REFUNDED".equals(event.paymentStatus())
+                && "RELEASED".equals(event.reservationStatus())) {
+                checkout.confirmInventoryRelease();
+                completeCompensationIfReady(checkout);
+            } else if ("CONFIRMED".equals(event.reservationStatus())) {
+                String reason = "Inventory was confirmed after payment compensation began";
+                markReconciliationRequired(checkout, reason);
+            } else {
+                String reason = event.error() == null
+                    ? "Inventory release is not yet confirmed"
+                    : event.error();
+                checkout.recordRecoveryError(
+                    reason,
+                    Instant.now().plusMillis(recoveryRetryMs)
+                );
+            }
+            checkoutRepository.save(checkout);
+            return;
+        }
+
         if ("SUCCEEDED".equals(event.paymentStatus())
             && "CONFIRMED".equals(event.reservationStatus())) {
             cartServiceClient.clearCart(checkout.getUserId());
-            status = CheckoutStatus.COMPLETED;
-        } else if ("FAILED".equals(event.paymentStatus())
-            && "RELEASED".equals(event.reservationStatus())) {
-            status = CheckoutStatus.PAYMENT_FAILED;
-        } else {
-            status = CheckoutStatus.FAILED;
-            if (reason == null) {
-                reason = "Payment and inventory reservation reached inconsistent states";
-            }
+            checkout.confirmInventoryFinalization();
+            checkoutRepository.save(checkout);
+            return;
         }
-        checkout.complete(status, reason);
+        if ("FAILED".equals(event.paymentStatus())
+            && "RELEASED".equals(event.reservationStatus())) {
+            checkout.confirmInventoryReleaseAfterPaymentFailure();
+            checkoutRepository.save(checkout);
+            return;
+        }
+
+        String reason = event.error() == null
+            ? "Inventory finalization did not reach the expected state"
+            : event.error();
+        if ("SUCCEEDED".equals(event.paymentStatus())) {
+            beginCompensation(checkout, event, reason);
+            return;
+        }
+        recordFinalizationFailure(checkout, reason);
         checkoutRepository.save(checkout);
+    }
+
+    private void publishFinalizationAttempt(Checkout checkout, boolean retry) {
+        int nextAttempt = checkout.getFinalizationAttempts() + 1;
+        boolean reconciliationRequired = retry
+            && nextAttempt >= reconciliationAttemptThreshold;
+        boolean enteringReconciliation = reconciliationRequired
+            && checkout.getRecoveryState() != CheckoutRecoveryState.RECONCILIATION_REQUIRED;
+        checkout.recordFinalizationAttempt(
+            Instant.now().plusMillis(recoveryRetryMs),
+            reconciliationRequired
+        );
+        checkoutRepository.save(checkout);
+        if (enteringReconciliation) {
+            log.error(
+                "Checkout {} requires inventory reconciliation after {} finalization attempts",
+                checkout.getCheckoutId(),
+                checkout.getFinalizationAttempts()
+            );
+        }
+        publishPayload(
+            inventoryFinalizeRequestedTopic,
+            checkout.getCheckoutId(),
+            checkout.getInventoryFinalizationPayload()
+        );
+    }
+
+    private void recordFinalizationFailure(Checkout checkout, String reason) {
+        if (checkout.getFinalizationAttempts() >= reconciliationAttemptThreshold) {
+            markReconciliationRequired(checkout, reason);
+            return;
+        }
+        checkout.recordFinalizationFailure(
+            reason,
+            Instant.now().plusMillis(recoveryRetryMs)
+        );
+    }
+
+    private void beginCompensation(
+        Checkout checkout,
+        CheckoutEvent event,
+        String reason
+    ) {
+        checkout.beginCompensation(
+            serialize(event.withType("PAYMENT_REFUND_REQUESTED")),
+            reason,
+            Instant.now().plusMillis(recoveryRetryMs)
+        );
+        checkoutRepository.save(checkout);
+        publishCompensationAttempt(checkout);
+    }
+
+    private void publishCompensationAttempt(Checkout checkout) {
+        int nextAttempt = checkout.getCompensationAttempts() + 1;
+        boolean reconciliationRequired = nextAttempt >= reconciliationAttemptThreshold;
+        boolean enteringReconciliation = reconciliationRequired
+            && checkout.getRecoveryState() != CheckoutRecoveryState.RECONCILIATION_REQUIRED;
+        checkout.recordCompensationAttempt(
+            Instant.now().plusMillis(recoveryRetryMs),
+            reconciliationRequired
+        );
+        checkoutRepository.save(checkout);
+        if (enteringReconciliation) {
+            log.error(
+                "Checkout {} requires compensation reconciliation after {} attempts",
+                checkout.getCheckoutId(),
+                checkout.getCompensationAttempts()
+            );
+        }
+
+        if (!checkout.isRefundConfirmed()) {
+            publishPayload(
+                paymentRefundRequestedTopic,
+                checkout.getCheckoutId(),
+                checkout.getCompensationPayload()
+            );
+        }
+        if (!checkout.isInventoryReleaseConfirmed()) {
+            CheckoutEvent finalizationEvent = deserialize(
+                checkout.getInventoryFinalizationPayload()
+            );
+            CheckoutEvent releaseEvent = finalizationEvent
+                .withType("INVENTORY_FINALIZE_REQUESTED")
+                .withPaymentStatus("REFUNDED");
+            publishEvent(inventoryFinalizeRequestedTopic, releaseEvent);
+        }
+    }
+
+    private void completeCompensationIfReady(Checkout checkout) {
+        if (checkout.isCompensationComplete()) {
+            checkout.completeCompensation();
+        }
+    }
+
+    private void markReconciliationRequired(Checkout checkout, String reason) {
+        boolean newIssue = checkout.getRecoveryState()
+            != CheckoutRecoveryState.RECONCILIATION_REQUIRED
+            || !Objects.equals(checkout.getRecoveryError(), reason);
+        checkout.requireReconciliation(
+            reason,
+            Instant.now().plusMillis(recoveryRetryMs)
+        );
+        if (newIssue) {
+            log.error("Checkout {} requires manual reconciliation: {}",
+                checkout.getCheckoutId(), reason);
+        }
+    }
+
+    private void verifyRecoveryIdentity(Checkout checkout, CheckoutEvent event) {
+        if (event.orderId() == null || event.paymentId() == null
+            || !event.orderId().equals(checkout.getOrderId())
+            || (checkout.getPaymentId() != null
+                && !event.paymentId().equals(checkout.getPaymentId()))) {
+            throw new IllegalArgumentException(
+                "Recovery event does not match the recorded order and payment"
+            );
+        }
     }
 
     private Checkout findCheckout(UUID checkoutId) {
@@ -227,6 +427,7 @@ public class CheckoutService {
     private boolean isTerminal(CheckoutStatus status) {
         return status == CheckoutStatus.COMPLETED
             || status == CheckoutStatus.PAYMENT_FAILED
+            || status == CheckoutStatus.COMPENSATED
             || status == CheckoutStatus.FAILED;
     }
 
@@ -238,6 +439,12 @@ public class CheckoutService {
         return new CheckoutResponse(
             checkout.getCheckoutId(),
             checkout.getStatus(),
+            checkout.getRecoveryState(),
+            checkout.getFinalizationAttempts(),
+            checkout.getCompensationAttempts(),
+            checkout.isRefundConfirmed(),
+            checkout.isInventoryReleaseConfirmed(),
+            checkout.getRecoveryError(),
             checkout.getOrderId(),
             checkout.getPaymentId(),
             checkout.getFailureReason(),
@@ -251,6 +458,17 @@ public class CheckoutService {
             return objectMapper.writeValueAsString(event);
         } catch (RuntimeException ex) {
             throw new CheckoutUnavailableException("Could not encode checkout event", ex);
+        }
+    }
+
+    private CheckoutEvent deserialize(String payload) {
+        try {
+            return objectMapper.readValue(payload, CheckoutEvent.class);
+        } catch (RuntimeException ex) {
+            throw new CheckoutUnavailableException(
+                "Could not decode stored inventory finalization event",
+                ex
+            );
         }
     }
 

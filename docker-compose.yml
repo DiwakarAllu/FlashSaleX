@@ -40,16 +40,30 @@ services:
       timeout: 5s
       retries: 12
 
+  product-db-keyfile-init:
+    image: alpine:3.22
+    command:
+      - sh
+      - -c
+      - if [ ! -s /data/db/.replica-set-keyfile ]; then head -c 756 /dev/urandom | base64 > /data/db/.replica-set-keyfile; fi; chown 999:999 /data/db/.replica-set-keyfile; chmod 400 /data/db/.replica-set-keyfile
+    volumes:
+      - product_mongo_data:/data/db
+    restart: "no"
+
   product-db:
     image: mongo:8
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/data/db/.replica-set-keyfile"]
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${PRODUCT_MONGO_USERNAME:-admin}
       MONGO_INITDB_ROOT_PASSWORD: ${PRODUCT_MONGO_PASSWORD:?Set PRODUCT_MONGO_PASSWORD in .env.docker}
       MONGO_INITDB_DATABASE: flashsalex-products
     volumes:
       - product_mongo_data:/data/db
+    depends_on:
+      product-db-keyfile-init:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand(\"ping\").ok'"]
+      test: ["CMD-SHELL", "mongosh --quiet --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'try { rs.status().ok } catch (e) { rs.initiate({_id:\"rs0\",members:[{_id:0,host:\"product-db:27017\"}]}).ok }' | grep -q 1"]
       interval: 10s
       timeout: 10s
       retries: 12
@@ -155,7 +169,7 @@ services:
       retries: 15
 
   user-svc:
-    image: flashsalex/user-svc:local
+    image: diwakarallu/flashsalex-user-svc:v1
     build:
       context: ./user-svc
     environment:
@@ -173,34 +187,54 @@ services:
     restart: unless-stopped
 
   product-svc:
-    image: flashsalex/product-svc:local
+    image: diwakarallu/flashsalex-product-svc:v1
     build:
       context: ./product-svc
     environment:
       SERVER_PORT: 9000
-      SPRING_MONGODB_URI: mongodb://${PRODUCT_MONGO_USERNAME:-admin}:${PRODUCT_MONGO_PASSWORD:?Set PRODUCT_MONGO_PASSWORD in .env.docker}@product-db:27017/flashsalex-products?authSource=admin
+      SPRING_MONGODB_URI: mongodb://${PRODUCT_MONGO_USERNAME:-admin}:${PRODUCT_MONGO_PASSWORD:?Set PRODUCT_MONGO_PASSWORD in .env.docker}@product-db:27017/flashsalex-products?authSource=admin&replicaSet=rs0
     depends_on:
       product-db:
         condition: service_healthy
     restart: unless-stopped
 
+  cdc-svc:
+    image: diwakarallu/flashsalex-cdc-svc:v1
+    build:
+      context: ./cdc-svc
+    environment:
+      SERVER_PORT: 8089
+      CDC_MONGODB_URI: mongodb://${PRODUCT_MONGO_USERNAME:-admin}:${PRODUCT_MONGO_PASSWORD:?Set PRODUCT_MONGO_PASSWORD in .env.docker}@product-db:27017/flashsalex-products?authSource=admin&replicaSet=rs0
+      PRODUCT_DB_NAME: flashsalex-products
+      PRODUCT_TOPIC: flashsalex.flashsalex-products.products
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      product-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+
   search-svc:
-    image: flashsalex/search-svc:local
+    image: diwakarallu/flashsalex-search-svc:v1
     build:
       context: ./search-svc
     environment:
       SERVER_PORT: 8083
       ELASTICSEARCH_URI: http://elasticsearch:9200
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PRODUCT_TOPIC: flashsalex.flashsalex-products.products
     depends_on:
       elasticsearch:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      cdc-svc:
+        condition: service_healthy
     restart: unless-stopped
 
   cart-svc:
-    image: flashsalex/cart-svc:local
+    image: diwakarallu/flashsalex-cart-svc:v1
     build:
       context: ./cart-svc
     environment:
@@ -217,7 +251,7 @@ services:
     restart: unless-stopped
 
   inventory-svc:
-    image: flashsalex/inventory-svc:local
+    image: diwakarallu/flashsalex-inventory-svc:v1
     build:
       context: ./inventory-svc
     environment:
@@ -234,7 +268,7 @@ services:
     restart: unless-stopped
 
   payment-svc:
-    image: flashsalex/payment-svc:local
+    image: diwakarallu/flashsalex-payment-svc:v1
     build:
       context: ./payment-svc
     environment:
@@ -251,7 +285,7 @@ services:
     restart: unless-stopped
 
   order-svc:
-    image: flashsalex/order-svc:local
+    image: diwakarallu/flashsalex-order-svc:v1
     build:
       context: ./order-svc
     environment:
@@ -270,7 +304,7 @@ services:
     restart: unless-stopped
 
   checkout-svc:
-    image: flashsalex/checkout-svc:local
+    image: diwakarallu/flashsalex-checkout-svc:v1
     build:
       context: ./checkout-svc
     environment:
@@ -301,7 +335,7 @@ services:
     restart: unless-stopped
 
   notification-svc:
-    image: flashsalex/notification-svc:local
+    image: diwakarallu/flashsalex-notification-svc:v1
     build:
       context: ./notification-svc
     environment:
@@ -320,7 +354,7 @@ services:
     restart: unless-stopped
 
   api-gateway:
-    image: flashsalex/api-gateway:local
+    image: diwakarallu/flashsalex-api-gateway:v1
     build:
       context: ./api-gateway
     environment:

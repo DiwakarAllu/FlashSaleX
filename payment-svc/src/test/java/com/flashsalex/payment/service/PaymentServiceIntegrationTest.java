@@ -87,6 +87,64 @@ class PaymentServiceIntegrationTest {
             .isInstanceOf(ResourceNotFoundException.class);
     }
 
+    @Test
+    void checkoutPaymentRefundIsIdempotent() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        var payment = paymentService.processPayment(
+            1001L,
+            "checkout-" + checkoutId + "-payment",
+            new PaymentRequest(
+                orderId,
+                new BigDecimal("19.99"),
+                "USD",
+                MockPaymentOutcome.APPROVE
+            )
+        );
+
+        var refund = paymentService.refundCheckoutPayment(
+            1001L,
+            checkoutId,
+            orderId,
+            payment.paymentId()
+        );
+        var repeatedRefund = paymentService.refundCheckoutPayment(
+            1001L,
+            checkoutId,
+            orderId,
+            payment.paymentId()
+        );
+
+        assertThat(refund.status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(repeatedRefund.status()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(paymentRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void declinedPaymentCannotBeRefunded() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        var payment = paymentService.processPayment(
+            1001L,
+            "checkout-" + checkoutId + "-payment",
+            new PaymentRequest(
+                orderId,
+                new BigDecimal("19.99"),
+                "USD",
+                MockPaymentOutcome.DECLINE
+            )
+        );
+
+        assertThatThrownBy(() -> paymentService.refundCheckoutPayment(
+            1001L,
+            checkoutId,
+            orderId,
+            payment.paymentId()
+        )).isInstanceOf(IllegalStateException.class);
+        assertThat(paymentRepository.findById(payment.paymentId()).orElseThrow().getStatus())
+            .isEqualTo(PaymentStatus.FAILED);
+    }
+
     private PaymentRequest request(MockPaymentOutcome outcome) {
         return new PaymentRequest(
             UUID.randomUUID(),

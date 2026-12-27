@@ -1,5 +1,6 @@
 package com.flashsalex.order.event;
 
+import com.flashsalex.order.entity.OrderStatus;
 import com.flashsalex.order.service.OrderService;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -48,7 +49,9 @@ public class OrderChoreographyListener {
             order.orderId(),
             order.totalAmount(),
             event.paymentId(),
-            event.paymentStatus()
+            order.status() == OrderStatus.REFUNDED
+                ? "REFUNDED"
+                : event.paymentStatus()
         ));
     }
 

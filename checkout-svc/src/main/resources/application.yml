@@ -36,6 +36,8 @@ management:
 app:
   checkout:
     pending-event-retry-ms: ${CHECKOUT_EVENT_RETRY_MS:5000}
+    recovery-retry-ms: ${CHECKOUT_RECOVERY_RETRY_MS:5000}
+    reconciliation-attempt-threshold: ${CHECKOUT_RECONCILIATION_ATTEMPT_THRESHOLD:5}
   services:
     cart-url: ${CART_SERVICE_URL:http://localhost:8084}
     product-url: ${PRODUCT_SERVICE_URL:http://localhost:9000}
@@ -49,3 +51,4 @@ app:
     order-payment-recorded-topic: ${ORDER_PAYMENT_RECORDED_TOPIC:flashsalex.order.payment-recorded}
     inventory-finalize-requested-topic: ${INVENTORY_FINALIZE_REQUESTED_TOPIC:flashsalex.inventory.finalize-requested}
     inventory-finalized-topic: ${INVENTORY_FINALIZED_TOPIC:flashsalex.inventory.finalized}
+    payment-refund-requested-topic: ${PAYMENT_REFUND_REQUESTED_TOPIC:flashsalex.payment.refund-requested}
