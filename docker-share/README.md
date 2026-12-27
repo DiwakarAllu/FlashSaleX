@@ -29,7 +29,9 @@ to Search through Kafka. The bundle uses the published `cdc-svc` and
    ```
 
    The API Gateway is available at `http://localhost:8080`.
+
 4. To stop the stack while keeping its database data:
+
 
    ```sh
    docker compose --env-file .env.docker down
