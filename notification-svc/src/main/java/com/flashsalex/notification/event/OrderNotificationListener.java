@@ -22,7 +22,9 @@ public class OrderNotificationListener {
     @KafkaListener(topics = "${app.kafka.order-payment-recorded-topic}")
     public void paymentRecorded(String payload) {
         OrderEvent event = readEvent(payload, "ORDER_PAYMENT_RECORDED");
-        if (!"SUCCEEDED".equals(event.paymentStatus()) && !"FAILED".equals(event.paymentStatus())) {
+        if (!"SUCCEEDED".equals(event.paymentStatus())
+            && !"FAILED".equals(event.paymentStatus())
+            && !"REFUNDED".equals(event.paymentStatus())) {
             throw new IllegalArgumentException("Payment result event has an unsupported status");
         }
         notificationService.recordPaymentResult(event);

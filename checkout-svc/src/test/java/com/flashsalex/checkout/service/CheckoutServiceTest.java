@@ -13,13 +13,17 @@ import com.flashsalex.checkout.client.ProductServiceClient;
 import com.flashsalex.checkout.dto.CheckoutRequest;
 import com.flashsalex.checkout.dto.MockPaymentOutcome;
 import com.flashsalex.checkout.entity.Checkout;
+import com.flashsalex.checkout.entity.CheckoutRecoveryState;
+import com.flashsalex.checkout.entity.CheckoutStatus;
 import com.flashsalex.checkout.event.CheckoutEvent;
 import com.flashsalex.checkout.repository.CheckoutRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -68,6 +72,13 @@ class CheckoutServiceTest {
             "inventoryFinalizeRequestedTopic",
             "flashsalex.inventory.finalize-requested"
         );
+        ReflectionTestUtils.setField(
+            checkoutService,
+            "paymentRefundRequestedTopic",
+            "flashsalex.payment.refund-requested"
+        );
+        ReflectionTestUtils.setField(checkoutService, "recoveryRetryMs", 5000L);
+        ReflectionTestUtils.setField(checkoutService, "reconciliationAttemptThreshold", 5);
     }
 
     @Test
@@ -155,9 +166,139 @@ class CheckoutServiceTest {
 
         var result = checkoutService.getCheckout(1001L, checkoutId);
 
-        assertThat(result.status()).isEqualTo(com.flashsalex.checkout.entity.CheckoutStatus.COMPLETED);
+        assertThat(result.status()).isEqualTo(CheckoutStatus.COMPLETED);
         assertThat(result.orderId()).isEqualTo(orderId);
         assertThat(result.paymentId()).isEqualTo(paymentId);
         verify(cartServiceClient).clearCart(1001L);
+    }
+
+    @Test
+    void failedInventoryFinalizationStartsDurableRefundAndReleaseCompensation() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        Checkout checkout = new Checkout(checkoutId, 1001L, "checkout-2", "APPROVE", "{}");
+        checkout.markProcessing(reservationId);
+        checkout.recordOrder(orderId);
+        when(checkoutRepository.findById(checkoutId)).thenReturn(Optional.of(checkout));
+        when(kafkaTemplate.send(anyString(), anyString(), anyString()))
+            .thenReturn(CompletableFuture.completedFuture(null));
+
+        CheckoutEvent paymentRecorded = new CheckoutEvent(
+            "ORDER_PAYMENT_RECORDED",
+            checkoutId,
+            1001L,
+            "USD",
+            "APPROVE",
+            List.of(new CheckoutEvent.Item("product-123", 1, new BigDecimal("19.99"))),
+            reservationId,
+            orderId,
+            paymentId,
+            new BigDecimal("19.99"),
+            "SUCCEEDED",
+            "ACTIVE",
+            null
+        );
+        checkoutService.orderPaymentRecorded(paymentRecorded);
+        checkoutService.inventoryFinalized(
+            paymentRecorded.withType("INVENTORY_FINALIZED")
+                .withReservationStatus("FAILED")
+        );
+
+        assertThat(checkout.getStatus()).isEqualTo(CheckoutStatus.COMPENSATING);
+        assertThat(checkout.getRecoveryState()).isEqualTo(CheckoutRecoveryState.COMPENSATING);
+        assertThat(checkout.isCompensationRequired()).isTrue();
+        assertThat(checkout.getCompensationAttempts()).isEqualTo(1);
+
+        ArgumentCaptor<String> refundPayload = ArgumentCaptor.forClass(String.class);
+        verify(kafkaTemplate).send(
+            eq("flashsalex.payment.refund-requested"),
+            eq(checkoutId.toString()),
+            refundPayload.capture()
+        );
+        assertThat(refundPayload.getValue())
+            .contains("\"eventType\":\"PAYMENT_REFUND_REQUESTED\"");
+
+        verify(kafkaTemplate).send(
+            eq("flashsalex.inventory.finalize-requested"),
+            eq(checkoutId.toString()),
+            org.mockito.ArgumentMatchers.contains("\"paymentStatus\":\"REFUNDED\"")
+        );
+    }
+
+    @Test
+    void refundAndInventoryReleaseResultsCompleteCompensationOnlyWhenBothArrive() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID reservationId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        Checkout checkout = new Checkout(checkoutId, 1001L, "checkout-3", "APPROVE", "{}");
+        checkout.markProcessing(reservationId);
+        checkout.recordOrder(orderId);
+        checkout.recordPayment(orderId, paymentId);
+        checkout.beginCompensation(
+            "{}",
+            "Inventory finalization failed",
+            java.time.Instant.now().plusSeconds(5)
+        );
+        when(checkoutRepository.findById(checkoutId)).thenReturn(Optional.of(checkout));
+
+        CheckoutEvent refundResult = new CheckoutEvent(
+            "ORDER_PAYMENT_RECORDED",
+            checkoutId,
+            1001L,
+            "USD",
+            "APPROVE",
+            List.of(new CheckoutEvent.Item("product-123", 1, new BigDecimal("19.99"))),
+            reservationId,
+            orderId,
+            paymentId,
+            new BigDecimal("19.99"),
+            "REFUNDED",
+            "ACTIVE",
+            null
+        );
+        checkoutService.orderPaymentRecorded(refundResult);
+
+        assertThat(checkout.isRefundConfirmed()).isTrue();
+        assertThat(checkout.getStatus()).isEqualTo(CheckoutStatus.COMPENSATING);
+
+        checkoutService.inventoryFinalized(
+            refundResult.withType("INVENTORY_FINALIZED")
+                .withReservationStatus("RELEASED")
+        );
+
+        assertThat(checkout.isInventoryReleaseConfirmed()).isTrue();
+        assertThat(checkout.getStatus()).isEqualTo(CheckoutStatus.COMPENSATED);
+        assertThat(checkout.getRecoveryState()).isEqualTo(CheckoutRecoveryState.COMPENSATED);
+    }
+
+    @Test
+    void scheduledRecoveryRepublishesPersistedFinalizationCommand() {
+        UUID checkoutId = UUID.randomUUID();
+        Checkout checkout = new Checkout(checkoutId, 1001L, "checkout-4", "APPROVE", "{}");
+        checkout.beginInventoryFinalization("durable-finalization-payload", Instant.now());
+        ReflectionTestUtils.setField(checkoutService, "reconciliationAttemptThreshold", 1);
+        when(checkoutRepository
+            .findTop100ByRecoveryStateInAndNextRecoveryAttemptAtLessThanEqualOrderByUpdatedAtAsc(
+                org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(Instant.class)
+            )).thenReturn(List.of(checkout));
+        when(kafkaTemplate.send(anyString(), anyString(), anyString()))
+            .thenReturn(CompletableFuture.completedFuture(null));
+
+        checkoutService.retryPendingRecoveries();
+
+        assertThat(checkout.getFinalizationAttempts()).isEqualTo(1);
+        assertThat(checkout.getRecoveryState()).isEqualTo(
+            CheckoutRecoveryState.RECONCILIATION_REQUIRED
+        );
+        assertThat(checkout.getStatus()).isEqualTo(CheckoutStatus.RECONCILIATION_REQUIRED);
+        verify(kafkaTemplate).send(
+            eq("flashsalex.inventory.finalize-requested"),
+            eq(checkoutId.toString()),
+            eq("durable-finalization-payload")
+        );
     }
 }

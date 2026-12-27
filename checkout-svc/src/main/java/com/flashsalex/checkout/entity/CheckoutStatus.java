@@ -5,5 +5,8 @@ public enum CheckoutStatus {
     PROCESSING,
     COMPLETED,
     PAYMENT_FAILED,
+    COMPENSATING,
+    COMPENSATED,
+    RECONCILIATION_REQUIRED,
     FAILED
 }

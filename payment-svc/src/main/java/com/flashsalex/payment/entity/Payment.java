@@ -71,4 +71,14 @@ public class Payment {
             : PaymentStatus.FAILED;
         this.createdAt = Instant.now();
     }
+
+    public void refund() {
+        if (status == PaymentStatus.REFUNDED) {
+            return;
+        }
+        if (status != PaymentStatus.SUCCEEDED) {
+            throw new IllegalStateException("Only a successful payment can be refunded");
+        }
+        status = PaymentStatus.REFUNDED;
+    }
 }

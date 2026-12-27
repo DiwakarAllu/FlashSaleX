@@ -49,9 +49,12 @@ directly to untrusted clients.
 
 Payment consumes `flashsalex.payment.process-requested`, uses a deterministic
 checkout-scoped idempotency key, records the mock outcome, and emits
-`flashsalex.payment.completed`. Set `KAFKA_BOOTSTRAP_SERVERS` to the same
-broker used by Checkout, Inventory, and Order. Payment remains a mock; no
-card data or real provider is involved in this event flow.
+`flashsalex.payment.completed`. For Checkout compensation, Payment consumes
+`flashsalex.payment.refund-requested`, idempotently marks an approved mock
+payment `REFUNDED`, and emits the result on `flashsalex.payment.completed`.
+Set `KAFKA_BOOTSTRAP_SERVERS` to the same broker used by Checkout, Inventory,
+and Order. Payment remains a mock; no card data or real provider is involved
+in this event flow.
 
 ## Tests
 

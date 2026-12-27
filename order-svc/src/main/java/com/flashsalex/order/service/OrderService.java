@@ -125,11 +125,30 @@ public class OrderService {
             || !order.getUserId().equals(event.userId())) {
             throw new OrderStateException("Payment event does not match the checkout order");
         }
+        if ("REFUNDED".equals(event.paymentStatus())) {
+            if (order.getStatus() == OrderStatus.REFUNDED
+                && event.paymentId().equals(order.getPaymentId())) {
+                return toResponse(order);
+            }
+            if (order.getStatus() != OrderStatus.PLACED
+                || !event.paymentId().equals(order.getPaymentId())) {
+                throw new OrderStateException(
+                    "Refund event does not match a successfully paid order"
+                );
+            }
+            order.refundPayment();
+            return toResponse(order);
+        }
         OrderPaymentStatus status = OrderPaymentStatus.valueOf(event.paymentStatus());
         OrderStatus targetStatus = status == OrderPaymentStatus.SUCCEEDED
             ? OrderStatus.PLACED
             : OrderStatus.PAYMENT_FAILED;
         if (order.getStatus() == targetStatus && event.paymentId().equals(order.getPaymentId())) {
+            return toResponse(order);
+        }
+        if (order.getStatus() == OrderStatus.REFUNDED
+            && "SUCCEEDED".equals(event.paymentStatus())
+            && event.paymentId().equals(order.getPaymentId())) {
             return toResponse(order);
         }
 
