@@ -34,6 +34,15 @@ public class NotificationService {
 
     @Transactional
     public void recordPaymentResult(OrderEvent event) {
+        if ("REFUNDED".equals(event.paymentStatus())) {
+            saveIfNew(
+                event,
+                "ORDER_PAYMENT_REFUNDED",
+                "Payment refunded",
+                "Payment for order " + event.orderId() + " was refunded."
+            );
+            return;
+        }
         boolean succeeded = "SUCCEEDED".equals(event.paymentStatus());
         String title = succeeded ? "Payment confirmed" : "Payment failed";
         String message = succeeded

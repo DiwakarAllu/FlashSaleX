@@ -59,6 +59,32 @@ public class PaymentService {
         }
     }
 
+    @Transactional
+    public PaymentResponse refundCheckoutPayment(
+        Long userId,
+        UUID checkoutId,
+        UUID orderId,
+        UUID paymentId
+    ) {
+        if (!mockMode) {
+            throw new PaymentServiceUnavailableException(
+                "No real payment provider is configured for refunds"
+            );
+        }
+        Payment payment = paymentRepository
+            .findByPaymentIdAndUserIdForUpdate(paymentId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        String expectedIdempotencyKey = "checkout-" + checkoutId + "-payment";
+        if (!payment.getOrderId().equals(orderId)
+            || !payment.getIdempotencyKey().equals(expectedIdempotencyKey)) {
+            throw new IdempotencyConflictException(
+                "Refund request does not match the recorded checkout payment"
+            );
+        }
+        payment.refund();
+        return toResponse(payment);
+    }
+
     @Transactional(readOnly = true)
     public PaymentResponse getPayment(Long userId, UUID paymentId) {
         Payment payment = paymentRepository.findByPaymentIdAndUserId(paymentId, userId)

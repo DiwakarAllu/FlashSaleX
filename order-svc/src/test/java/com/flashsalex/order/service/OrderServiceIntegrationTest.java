@@ -112,6 +112,36 @@ class OrderServiceIntegrationTest {
         assertThat(repeated.paymentId()).isEqualTo(paymentId);
     }
 
+    @Test
+    void checkoutRefundTransitionsPlacedOrderAndIsIdempotent() {
+        CheckoutEvent event = checkoutEvent(UUID.randomUUID());
+        var order = orderService.createCheckoutOrder(event);
+        UUID paymentId = UUID.randomUUID();
+        CheckoutEvent paymentEvent = event.withOrder(
+            "PAYMENT_COMPLETED",
+            order.orderId(),
+            order.totalAmount(),
+            paymentId,
+            OrderPaymentStatus.SUCCEEDED.name()
+        );
+        orderService.applyCheckoutPayment(paymentEvent);
+
+        CheckoutEvent refundEvent = paymentEvent.withOrder(
+            "PAYMENT_REFUNDED",
+            order.orderId(),
+            order.totalAmount(),
+            paymentId,
+            "REFUNDED"
+        );
+        var refunded = orderService.applyCheckoutPayment(refundEvent);
+        var repeatedRefund = orderService.applyCheckoutPayment(refundEvent);
+        var delayedPayment = orderService.applyCheckoutPayment(paymentEvent);
+
+        assertThat(refunded.status()).isEqualTo(OrderStatus.REFUNDED);
+        assertThat(repeatedRefund.status()).isEqualTo(OrderStatus.REFUNDED);
+        assertThat(delayedPayment.status()).isEqualTo(OrderStatus.REFUNDED);
+    }
+
     private CheckoutEvent checkoutEvent(UUID checkoutId) {
         return new CheckoutEvent(
             "ORDER_CREATE_REQUESTED",

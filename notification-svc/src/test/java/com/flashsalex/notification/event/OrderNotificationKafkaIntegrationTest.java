@@ -41,6 +41,8 @@ class OrderNotificationKafkaIntegrationTest {
         String orderId = "3f0b5faa-93d6-4ea6-9a7f-d8d46bc4cd55";
         String declinedCheckoutId = "b56cb984-3aed-4bfc-a702-cfed450d6014";
         String declinedOrderId = "7f2a3691-d8fd-4efb-922a-4a2edc3cb642";
+        String refundedCheckoutId = "f06d3a6e-0913-47e1-a17c-90db9a64a1f2";
+        String refundedOrderId = "2bf2517c-ec44-49ba-88de-275a5214fc06";
         String orderCreated = """
             {"eventType":"ORDER_CREATED","checkoutId":"%s","userId":42,
              "currency":"USD","orderId":"%s","amount":25.00}
@@ -53,6 +55,10 @@ class OrderNotificationKafkaIntegrationTest {
             {"eventType":"ORDER_PAYMENT_RECORDED","checkoutId":"%s","userId":42,
              "currency":"USD","orderId":"%s","paymentStatus":"FAILED"}
             """.formatted(declinedCheckoutId, declinedOrderId);
+        String paymentRefunded = """
+            {"eventType":"ORDER_PAYMENT_RECORDED","checkoutId":"%s","userId":42,
+             "currency":"USD","orderId":"%s","paymentStatus":"REFUNDED"}
+            """.formatted(refundedCheckoutId, refundedOrderId);
 
         kafkaTemplate.send("flashsalex.order.created", checkoutId, orderCreated).get();
         kafkaTemplate.send("flashsalex.order.created", checkoutId, orderCreated).get();
@@ -62,9 +68,19 @@ class OrderNotificationKafkaIntegrationTest {
             declinedCheckoutId,
             paymentFailed
         ).get();
+        kafkaTemplate.send(
+            "flashsalex.order.payment-recorded",
+            refundedCheckoutId,
+            paymentRefunded
+        ).get();
+        kafkaTemplate.send(
+            "flashsalex.order.payment-recorded",
+            refundedCheckoutId,
+            paymentRefunded
+        ).get();
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
-            assertEquals(3, notificationRepository.count())
+            assertEquals(4, notificationRepository.count())
         );
         var notifications = notificationRepository.findTop100ByUserIdOrderByCreatedAtDesc(42L);
         assertEquals(1, notifications.stream()
@@ -78,6 +94,11 @@ class OrderNotificationKafkaIntegrationTest {
             .getTitle());
         assertEquals("Payment failed", notifications.stream()
             .filter(notification -> declinedCheckoutId.equals(notification.getCheckoutId().toString()))
+            .findFirst()
+            .orElseThrow()
+            .getTitle());
+        assertEquals("Payment refunded", notifications.stream()
+            .filter(notification -> refundedCheckoutId.equals(notification.getCheckoutId().toString()))
             .findFirst()
             .orElseThrow()
             .getTitle());

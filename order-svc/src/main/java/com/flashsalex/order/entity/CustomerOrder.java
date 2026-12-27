@@ -84,6 +84,10 @@ public class CustomerOrder {
             : OrderStatus.PAYMENT_FAILED;
     }
 
+    public void refundPayment() {
+        this.status = OrderStatus.REFUNDED;
+    }
+
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now();

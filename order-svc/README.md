@@ -66,9 +66,10 @@ Configure `KAFKA_BOOTSTRAP_SERVERS` to the shared broker used by Checkout,
 Inventory, and Payment. Kafka delivery is at least once; checkout ID uniqueness
 and payment-result idempotency make replay safe.
 
-Order statuses also include `SHIPPED`, `DELIVERED`, `CANCELLED`, and
-`REFUNDED` for the fulfillment and post-payment lifecycle. The current API
-does not yet expose transitions to those statuses.
+Order statuses also include `SHIPPED`, `DELIVERED`, and `CANCELLED` for the
+fulfillment lifecycle. A payment compensation event transitions a successfully
+paid order to `REFUNDED`; duplicate refund and payment events are handled
+idempotently. Shipment and cancellation transitions are not implemented.
 
 The status endpoint is an internal integration surface, not a public
 authorization mechanism. Do not allow arbitrary clients to supply

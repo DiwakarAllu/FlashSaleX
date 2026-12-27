@@ -75,8 +75,8 @@ product database must run as a replica set for change streams.
 | Cart Service | User shopping carts | PostgreSQL |
 | Checkout Service | Idempotent checkout and saga coordination | MySQL, Kafka |
 | Inventory Service | Stock and inventory reservations | PostgreSQL, Kafka |
-| Payment Service | Payment workflow with simulated outcomes | PostgreSQL, Kafka |
-| Order Service | Order creation and payment status updates | MySQL, Kafka |
+| Payment Service | Simulated payments and idempotent mock refunds | PostgreSQL, Kafka |
+| Order Service | Order creation, payment updates, and refund status | MySQL, Kafka |
 | Notification Service | Records order and payment notifications | PostgreSQL, Kafka |
 
 ## Technology
@@ -176,7 +176,12 @@ versioned routes.
 - **Asynchronous checkout workflow:** Checkout persists an idempotency key and
   coordinates inventory reservation, order creation, payment, and reservation
   finalization over Kafka. This reduces synchronous coupling across the
-  transaction workflow.
+  transaction workflow. It durably retries inventory-finalization commands;
+  after an explicit finalization failure it requests an idempotent simulated
+  payment refund and inventory release. It marks the checkout compensated only
+  after both results are confirmed, and exposes unresolved cases as
+  `RECONCILIATION_REQUIRED`. This is a mock refund flow, not a payment-provider
+  integration or a distributed ACID transaction.
 - **Product CDC and search projection:** CDC captures MongoDB change streams
   and startup snapshots, publishes Kafka events, and persists acknowledged
   resume tokens. Search consumes those events to maintain Elasticsearch;

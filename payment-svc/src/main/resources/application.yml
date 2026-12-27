@@ -46,3 +46,4 @@ app:
   kafka:
     payment-process-requested-topic: ${PAYMENT_PROCESS_REQUESTED_TOPIC:flashsalex.payment.process-requested}
     payment-completed-topic: ${PAYMENT_COMPLETED_TOPIC:flashsalex.payment.completed}
+    payment-refund-requested-topic: ${PAYMENT_REFUND_REQUESTED_TOPIC:flashsalex.payment.refund-requested}
